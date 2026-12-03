@@ -58,6 +58,11 @@ resource "aws_iam_role_policy_attachment" "operator_require_tag" {
 resource "aws_s3_bucket" "config" {
   count = var.create_config_recorder ? 1 : 0
 
+  #checkov:skip=CKV_AWS_18:Access logging would need a second bucket for short-lived compliance snapshots.
+  #checkov:skip=CKV_AWS_144:Replication doubles storage cost for disposable compliance history.
+  #checkov:skip=CKV_AWS_145:SSE-S3 (default) is sufficient; SSE-KMS adds request costs.
+  #checkov:skip=CKV_AWS_21:History expires after 90 days; versioning adds cost without benefit.
+  #checkov:skip=CKV2_AWS_62:No consumer for bucket event notifications.
   bucket        = "${var.name_prefix}-config-${local.account_id}"
   force_destroy = true
 }
@@ -85,6 +90,10 @@ resource "aws_s3_bucket_lifecycle_configuration" "config" {
 
     expiration {
       days = 90
+    }
+
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 7
     }
   }
 }
@@ -165,6 +174,7 @@ resource "aws_iam_role_policy_attachment" "config" {
 
 # Recording only the evaluated types keeps Config's per-item charges low.
 resource "aws_config_configuration_recorder" "this" {
+  #checkov:skip=CKV2_AWS_48:Deliberate cost trade-off; only the types the tagging rule evaluates are recorded.
   count = var.create_config_recorder ? 1 : 0
 
   name     = "${var.name_prefix}-recorder"
@@ -190,6 +200,7 @@ resource "aws_config_delivery_channel" "this" {
 }
 
 resource "aws_config_configuration_recorder_status" "this" {
+  #checkov:skip=CKV2_AWS_45:See CKV2_AWS_48 on the recorder.
   count = var.create_config_recorder ? 1 : 0
 
   name       = aws_config_configuration_recorder.this[0].name

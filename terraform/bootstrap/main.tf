@@ -1,6 +1,9 @@
 data "aws_caller_identity" "current" {}
 
 resource "aws_s3_bucket" "state" {
+  #checkov:skip=CKV_AWS_18:Access logging would need a second bucket; CloudTrail covers state access for this lab.
+  #checkov:skip=CKV_AWS_144:Cross-region replication doubles storage cost; versioning covers recovery for a sandbox.
+  #checkov:skip=CKV2_AWS_62:No consumer for bucket event notifications.
   bucket = "${var.project}-tfstate-${data.aws_caller_identity.current.account_id}"
 }
 
@@ -9,6 +12,25 @@ resource "aws_s3_bucket_versioning" "state" {
 
   versioning_configuration {
     status = "Enabled"
+  }
+}
+
+resource "aws_s3_bucket_lifecycle_configuration" "state" {
+  bucket = aws_s3_bucket.state.id
+
+  rule {
+    id     = "expire-old-state-versions"
+    status = "Enabled"
+
+    filter {}
+
+    noncurrent_version_expiration {
+      noncurrent_days = 90
+    }
+
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 7
+    }
   }
 }
 
@@ -64,8 +86,8 @@ resource "aws_iam_role" "github_actions" {
   assume_role_policy = data.aws_iam_policy_document.github_trust.json
 }
 
-# Sandbox simplification: the lab deploys IAM, Config, Budgets and EC2, so CI needs broad rights.
 resource "aws_iam_role_policy_attachment" "github_actions" {
+  #checkov:skip=CKV_AWS_274:Sandbox simplification; the stack manages IAM, Config, Budgets and EC2. Scope down per service outside a sandbox.
   role       = aws_iam_role.github_actions.name
   policy_arn = "arn:aws:iam::aws:policy/AdministratorAccess"
 }

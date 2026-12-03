@@ -50,6 +50,7 @@ resource "aws_security_group" "app" {
 }
 
 resource "aws_vpc_security_group_ingress_rule" "app_from_alb" {
+  #checkov:skip=CKV_AWS_260:False positive; source is the ALB security group, not 0.0.0.0/0.
   security_group_id            = aws_security_group.app.id
   description                  = "HTTP from the load balancer"
   referenced_security_group_id = aws_security_group.alb.id
@@ -71,6 +72,7 @@ resource "aws_lb" "this" {
   #checkov:skip=CKV_AWS_91:Access logs add storage cost with no value for a short-lived demo.
   #checkov:skip=CKV_AWS_150:Deletion protection would block terraform destroy after the walkthrough.
   #checkov:skip=CKV2_AWS_28:WAF is out of scope for a cost demo.
+  #checkov:skip=CKV2_AWS_20:No certificate to redirect to HTTPS.
   name                       = "${var.name_prefix}-alb"
   load_balancer_type         = "application"
   security_groups            = [aws_security_group.alb.id]
@@ -79,6 +81,7 @@ resource "aws_lb" "this" {
 }
 
 resource "aws_lb_target_group" "app" {
+  #checkov:skip=CKV_AWS_378:TLS terminates nowhere in this demo; traffic stays inside the VPC.
   name                 = "${var.name_prefix}-app"
   port                 = 80
   protocol             = "HTTP"
@@ -94,7 +97,6 @@ resource "aws_lb_target_group" "app" {
 resource "aws_lb_listener" "http" {
   #checkov:skip=CKV_AWS_2:No certificate in the sandbox; see CKV_AWS_260 note.
   #checkov:skip=CKV_AWS_103:TLS policy does not apply to an HTTP listener.
-  #checkov:skip=CKV2_AWS_20:No certificate to redirect to HTTPS.
   load_balancer_arn = aws_lb.this.arn
   port              = 80
   protocol          = "HTTP"

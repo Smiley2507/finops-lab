@@ -1,0 +1,5 @@
+alert_emails = ["you@example.com"]
+
+# monthly_budget_usd           = 50
+# create_config_recorder       = false # if Config is already enabled in the account
+# activate_cost_allocation_tag = true  # second apply, once CostCenter appears in billing
