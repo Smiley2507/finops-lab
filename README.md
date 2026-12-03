@@ -118,6 +118,8 @@ This creates the kind of waste the previous team left behind, all tagged `Purpos
 | **Cost Optimization Hub / Compute Optimizer** | Recommendations | Idle and over-provisioned instances (needs ~14 days of metrics) |
 
 > Cost Explorer data lags by up to 24h, and Trusted Advisor checks refresh periodically. Seed the zombies at least a day before the walkthrough.
+>
+> Trusted Advisor's cost optimization checks need a Business or higher support plan. On Basic support (typical for sandboxes), use Cost Explorer and Cost Optimization Hub for the evidence. The EC2 console also shows *Volumes → State: Available* and *Elastic IPs* without an association.
 
 Screenshots:
 
