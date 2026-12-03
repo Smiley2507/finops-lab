@@ -10,11 +10,6 @@ variable "project" {
   default     = "finops-lab"
 }
 
-variable "github_repository" {
-  description = "GitHub repository allowed to assume the CI role, as owner/name."
-  type        = string
-}
-
 variable "tags" {
   description = "Tags applied to every resource."
   type        = map(string)

@@ -148,13 +148,13 @@ Send them to an SNS topic (fan out to email, chat or ticketing). For hard guardr
 
 *Cost Anomaly Detection → Create monitor* (AWS services, or a cost-allocation-tag monitor per `CostCenter`). It's free, and it catches spikes that a monthly budget only sees at the end of the month.
 
-### 3.3 Shift cost left into CI
+### 3.3 Make cost visible before deploying
 
-Run **Infracost** on pull requests so reviewers see "+$X/month" before merging. This repo's `terraform.yml` workflow posts the diff as a PR comment.
+Estimate infrastructure changes before applying them: the [AWS Pricing Calculator](https://calculator.aws/) for designs, or a tool like Infracost on Terraform plans.
 
 ### 3.4 Automate recurring cleanup
 
-Schedule the zombie report (the `zombie-report.yml` workflow runs weekly in dry-run mode). Review the summary, then dispatch with `apply` once the list is confirmed.
+Run the garbage collector on a schedule (cron or EventBridge Scheduler) in dry-run mode, review the report, then run it with `--apply` once the list is confirmed.
 
 ### 3.5 Monthly review ritual (30 minutes)
 
@@ -180,5 +180,5 @@ Schedule the zombie report (the `zombie-report.yml` workflow runs weekly in dry-
 - [ ] Stateless tiers on Spot via mixed-instances ASGs
 - [ ] Savings Plan covering the stable baseline (after rightsizing)
 - [ ] S3 lifecycle and log retention set
-- [ ] Infracost in CI; weekly zombie report scheduled
+- [ ] Cost estimated before deploys; zombie report scheduled
 - [ ] Monthly review on the calendar

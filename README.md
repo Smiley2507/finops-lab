@@ -5,7 +5,7 @@ We have inherited an AWS account from a team that was reckless with spending, an
 | Lab objective | Where it lives |
 |---|---|
 | Find zombie assets | [`scripts/seed_zombies.sh`](scripts/seed_zombies.sh), Cost Explorer / Trusted Advisor ([§1](#1-analysis-and-cleanup)) |
-| Garbage-collect unattached EBS volumes | [`scripts/ebs_gc.py`](scripts/ebs_gc.py), [`zombie-report.yml`](.github/workflows/zombie-report.yml) |
+| Garbage-collect unattached EBS volumes | [`scripts/ebs_gc.py`](scripts/ebs_gc.py) |
 | Budget alerts when forecast > $50 | [`terraform/modules/budget`](terraform/modules/budget) ([§2.1](#21-budget-alerts-and-budget-action)) |
 | Tagging policy: no EC2 without `CostCenter` | [`terraform/modules/tag-governance`](terraform/modules/tag-governance), [`policies/scp-require-costcenter.json`](policies/scp-require-costcenter.json) ([§2.2](#22-tagging-policy)) |
 | ASG with On-Demand base + Spot scaling | [`terraform/modules/spot-asg`](terraform/modules/spot-asg) ([§3](#3-optimization-architecture)) |
@@ -21,7 +21,7 @@ We have inherited an AWS account from a team that was reckless with spending, an
 
 | Layer | Components | Managed by |
 |---|---|---|
-| Bootstrap | S3 state bucket (versioned, encrypted, native S3 locking), GitHub OIDC provider + CI role | `terraform/bootstrap` |
+| Bootstrap | S3 state bucket (versioned, encrypted, native S3 locking) | `terraform/bootstrap` |
 | Analysis & cleanup | Zombie assets, Cost Explorer, Trusted Advisor, EBS garbage collector | Scripts (deliberately outside Terraform, see [Design decisions](#design-decisions)) |
 | Governance | AWS Budget → SNS → email, budget action → EC2-freeze policy, workload operator role with tag-deny policy, AWS Config `required-tags`, `CostCenter` cost allocation tag | `terraform/modules/{budget,tag-governance}` |
 | Optimization | ALB → Auto Scaling Group with a Mixed Instances Policy (1 On-Demand + Spot) in the default VPC | `terraform/modules/spot-asg` |
@@ -32,9 +32,6 @@ We have inherited an AWS account from a team that was reckless with spending, an
 
 ```
 .
-├── .github/workflows/
-│   ├── terraform.yml          # lint → security → cost → plan → gated apply
-│   └── zombie-report.yml      # weekly EBS garbage-collection dry run
 ├── docs/
 │   ├── cost-optimization-guide.md
 │   ├── diagrams/              # draw.io sources (+ exported PNGs)
@@ -46,7 +43,7 @@ We have inherited an AWS account from a team that was reckless with spending, an
 │   ├── ebs_gc.py              # EBS garbage collector
 │   └── test_ebs_gc.py
 └── terraform/
-    ├── bootstrap/             # one-time: state bucket + CI role
+    ├── bootstrap/             # one-time: remote state bucket
     ├── main.tf …              # root module wiring the three modules
     └── modules/
         ├── budget/
@@ -61,7 +58,6 @@ We have inherited an AWS account from a team that was reckless with spending, an
 - An AWS sandbox account with admin access, and the AWS CLI v2 configured (`aws sts get-caller-identity` works)
 - Terraform ≥ 1.10 (needed for S3 native state locking)
 - Python ≥ 3.12
-- Optional for the pipeline: a GitHub repository and a free [Infracost](https://www.infracost.io/) API key
 
 Default region: **eu-west-1**. Override it with `AWS_REGION` for the scripts and `-var region=…` for Terraform.
 
@@ -74,12 +70,10 @@ Default region: **eu-west-1**. Override it with `AWS_REGION` for the scripts and
 ```bash
 cd terraform/bootstrap
 terraform init
-terraform apply -var github_repository="<owner>/<repo>"
+terraform apply
 ```
 
-Outputs: `state_bucket` and `github_actions_role_arn`.
-
-> If the sandbox forbids creating an IAM OIDC provider, remove those resources and store short-lived access keys as repository secrets instead (sandbox-only compromise).
+Output: `state_bucket`.
 
 ### 2. Main stack
 
@@ -159,9 +153,7 @@ Safety rails:
 | Final snapshot before delete (`--no-snapshot` to skip) | Recoverable; snapshots are billed only for used blocks (~$0.05/GB-month) |
 | `--min-age-days` (default 7) | Avoids volumes detached minutes ago during maintenance |
 | `Retain=true` tag opt-out | Owners can protect deliberate standby volumes |
-| Non-zero exit if any deletion fails | Failures surface in CI |
-
-The same script runs **weekly in dry-run mode** in GitHub Actions ([`zombie-report.yml`](.github/workflows/zombie-report.yml)), and the report lands in the job summary. Dispatch it manually with `apply: true` to collect.
+| Non-zero exit if any deletion fails | Failures are visible to schedulers and scripts |
 
 The Elastic IP and the idle instance are judgment calls (the instance might be someone's forgotten test box), so they are reported in the [audit findings](#audit-findings-and-savings-plan) rather than auto-deleted. Remove them with `./scripts/teardown_zombies.sh`.
 
@@ -279,40 +271,12 @@ Screenshots: `docs/screenshots/asg-instance-distribution.png` (ASG → *Instance
 
 ---
 
-## CI/CD pipeline
-
-![Pipeline](docs/diagrams/pipeline.png)
-
-> Source: [`docs/diagrams/pipeline.drawio`](docs/diagrams/pipeline.drawio)
-
-| Stage | Runs on | What it does |
-|---|---|---|
-| **lint** | PR, push | `terraform fmt -check`, `validate` (root + bootstrap), `tflint` with the AWS ruleset, `ruff`, `pytest` |
-| **security** | PR, push | `checkov`. Each accepted finding is skipped inline next to the resource, with a justification |
-| **cost** | PR | **Infracost** posts a "+$X/month" diff as a PR comment, which brings FinOps into code review |
-| **plan** | PR, push | OIDC → AWS role (no long-lived keys), `terraform plan -out tfplan`, plan in the job summary, saved as an artifact |
-| **apply** | push to `main` | Applies the *exact* reviewed plan, behind the `production` environment's required-reviewer gate |
-
-`zombie-report.yml` runs every Monday at 07:00 UTC in dry-run mode, with a manual `apply` option.
-
-**Repository setup:**
-
-| Kind | Name | Value |
-|---|---|---|
-| Variable | `AWS_ROLE_ARN` | Bootstrap output `github_actions_role_arn` |
-| Variable | `TF_STATE_BUCKET` | Bootstrap output `state_bucket` |
-| Variable | `ALERT_EMAILS` | JSON list, e.g. `["you@example.com"]` |
-| Secret | `INFRACOST_API_KEY` | From `infracost auth login` |
-| Environment | `production` | Add required reviewers |
-
----
-
 ## Audit findings and savings plan
 
 | # | Finding | Evidence | Action | Est. saving/month |
 |---|---|---|---|---|
 | 1 | Idle `m5.large`, ~0% CPU | Trusted Advisor / Compute Optimizer | Terminate after owner sign-off (or rightsize to `t3.small` if needed) | ~$78 |
-| 2 | 2 unattached gp3 volumes | `ebs_gc.py`, Trusted Advisor | Snapshot + delete (automated weekly) | ~$3.52 |
+| 2 | 2 unattached gp3 volumes | `ebs_gc.py`, Trusted Advisor | Snapshot + delete with `ebs_gc.py` | ~$3.52 |
 | 3 | Unassociated Elastic IP | Trusted Advisor, Cost Explorer `PublicIPv4:IdleAddress` | Release | ~$3.65 |
 | 4 | No ownership tags | Config `required-tags` non-compliant list | Tag policy enforced, `CostCenter` cost allocation | Enables chargeback |
 | 5 | No spend guardrails | — | $50 budget + forecast alerts + EC2-freeze action | Caps overspend |
@@ -341,7 +305,6 @@ The full playbook is in the **[cost optimization guide](docs/cost-optimization-g
 | S3 native state locking (`use_lockfile`) | Current Terraform convention; no DynamoDB table needed |
 | Default VPC | Avoids NAT gateway cost and a network module that doesn't serve the lab's goal |
 | HTTP-only ALB | No domain or certificate in the sandbox; documented as a checkov exception |
-| CI role has `AdministratorAccess` | Sandbox simplification, since the stack manages IAM, Config, Budgets and EC2. Scope it down per service outside a sandbox |
 
 ---
 
@@ -358,5 +321,5 @@ aws ec2 describe-snapshots --owner-ids self --filters Name=tag-key,Values=Source
   --query 'Snapshots[].SnapshotId' --output text | xargs -rn1 aws ec2 delete-snapshot --snapshot-id
 
 # Bootstrap last: empty the versioned state bucket first (console → Empty), then
-terraform -chdir=terraform/bootstrap destroy -var github_repository="<owner>/<repo>"
+terraform -chdir=terraform/bootstrap destroy
 ```
