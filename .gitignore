@@ -1,0 +1,15 @@
+# Terraform
+**/.terraform/*
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+crash.log
+*.tfplan
+.terraform.tfstate.lock.info
+
+# Python
+__pycache__/
+.venv/
+.pytest_cache/
+.ruff_cache/
