@@ -218,7 +218,9 @@ Why both IAM and Config: an IAM deny only restricts the principals it's attached
 aws configure set profile.finops-operator.role_arn "$(terraform -chdir=terraform output -raw operator_role_arn)"
 aws configure set profile.finops-operator.source_profile default
 
-AMI=resolve:ssm:/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64
+# Resolve the AMI with your admin credentials; the operator role has no SSM read access
+AMI=$(aws ssm get-parameter --name /aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64 \
+  --query Parameter.Value --output text)
 
 # Without CostCenter → UnauthorizedOperation (explicit deny)
 aws ec2 run-instances --profile finops-operator --dry-run \
@@ -344,6 +346,8 @@ The full playbook is in the **[cost optimization guide](docs/cost-optimization-g
 ---
 
 ## Teardown
+
+If the budget action has fired, reverse it first (see [§2.1](#21-budget-alerts-and-budget-action)). Otherwise the freeze policy is still attached to the operator role, and `destroy` fails with `DeleteConflict`.
 
 ```bash
 ./scripts/teardown_zombies.sh
