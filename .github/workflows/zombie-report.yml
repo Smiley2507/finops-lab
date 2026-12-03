@@ -1,0 +1,47 @@
+name: zombie-report
+
+on:
+  schedule:
+    - cron: "0 7 * * 1"
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: "Delete the reported volumes (snapshots are taken first)"
+        type: boolean
+        default: false
+      min_age_days:
+        description: "Only collect volumes older than this many days"
+        type: number
+        default: 7
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  ebs-gc:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: scripts
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - uses: aws-actions/configure-aws-credentials@v6
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: eu-west-1
+      - name: Run garbage collector
+        env:
+          APPLY: ${{ inputs.apply && '--apply' || '' }}
+          MIN_AGE: ${{ inputs.min_age_days || 7 }}
+        run: |
+          {
+            echo '## Zombie EBS volumes'
+            echo '```'
+            python ebs_gc.py --min-age-days "$MIN_AGE" $APPLY 2>&1
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
